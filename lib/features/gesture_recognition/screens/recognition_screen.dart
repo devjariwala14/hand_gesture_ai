@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mediapipe_vision/mediapipe_vision.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../ads/widgets/banner_ad_widget.dart';
 import '../services/asl_classifier.dart';
 import '../services/model_download_service.dart';
 import '../utils/rgba_rotation.dart';
@@ -177,7 +178,6 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
         }
       });
 
-      // Automatically start camera when model is available.
       if (available && mounted) {
         await _startCamera();
       }
@@ -219,7 +219,6 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
       }
     }
 
-    // Automatically start camera after successful download.
     if (mounted && _modelAvailable) {
       await _startCamera();
     }
@@ -369,7 +368,6 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
     AslPrediction prediction;
 
     try {
-      // The SignBridgeAI classifier was trained for one hand.
       prediction = _classifier.predict(hands.first);
     } catch (e) {
       setState(() {
@@ -570,29 +568,41 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _ink,
-      body: LayoutBuilder(
-        builder: (context, constraints) => Stack(
-          fit: StackFit.expand,
-          children: [
-            _buildCamera(context),
-            Positioned(top: 0, left: 0, right: 0, child: _buildTopBar()),
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight: constraints.maxHeight * 0.62,
-                ),
-                child: _buildPanel(),
+      body: Column(
+        children: [
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  _buildCamera(context),
+
+                  Positioned(top: 0, left: 0, right: 0, child: _buildTopBar()),
+
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: constraints.maxHeight * 0.62,
+                      ),
+                      child: _buildPanel(),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+
+          // Fixed bottom AdMob banner.
+          const BannerAdWidget(),
+        ],
       ),
     );
   }
 
   Widget _buildCamera(BuildContext context) {
     final camera = _camera;
+
     final size = camera != null && camera.value.isInitialized
         ? camera.value.previewSize
         : null;
@@ -606,7 +616,6 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
 
     final portrait = MediaQuery.of(context).orientation == Orientation.portrait;
 
-    // Preview and landmarks share one box, so they crop together.
     return ClipRect(
       child: FittedBox(
         fit: BoxFit.cover,
@@ -666,12 +675,12 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
   Widget _buildPanel() {
     final prediction = _currentPrediction;
 
-    // How long the current letter has been held, from 0 to 1.
     final votes = prediction == null
         ? 0
         : _predictionHistory
               .where((item) => item?.label == prediction.label)
               .length;
+
     final hold = (votes / _requiredVotes).clamp(0.0, 1.0);
 
     return Container(
@@ -741,7 +750,9 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
                   ),
                 ],
               ),
+
               const SizedBox(height: 16),
+
               TextField(
                 controller: _sentenceController,
                 minLines: 1,
@@ -751,7 +762,9 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
                   hintText: 'Fingerspell or type here',
                 ),
               ),
+
               const SizedBox(height: 8),
+
               Row(
                 children: [
                   IconButton(
@@ -759,24 +772,30 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
                     icon: const Icon(Icons.backspace_outlined),
                     onPressed: () {
                       final text = _sentenceController.text;
+
                       if (text.isEmpty) return;
+
                       _sentenceController.text = text.substring(
                         0,
                         text.length - 1,
                       );
                     },
                   ),
+
                   IconButton(
                     tooltip: 'Clear text',
                     icon: const Icon(Icons.delete_outline),
                     onPressed: _clearText,
                   ),
+
                   IconButton(
                     tooltip: 'Share text',
                     icon: const Icon(Icons.share_outlined),
                     onPressed: _shareText,
                   ),
+
                   const Spacer(),
+
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
                       backgroundColor: _ink,
@@ -789,6 +808,7 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
                   ),
                 ],
               ),
+
               if (!_checkingModel && !_modelAvailable) ...[
                 const SizedBox(height: 12),
                 FilledButton.icon(
@@ -799,6 +819,7 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
                   ),
                 ),
               ],
+
               if (_error != null) ...[
                 const SizedBox(height: 12),
                 Text(_error!, style: const TextStyle(color: Colors.red)),

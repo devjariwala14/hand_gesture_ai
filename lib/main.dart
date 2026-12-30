@@ -1,8 +1,12 @@
+import 'dart:async';
+
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:hand_gesture_ai/features/gesture_recognition/screens/recognition_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await MobileAds.instance.initialize();
   runApp(const HandGestureAiApp());
 }
 
