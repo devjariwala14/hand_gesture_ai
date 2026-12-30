@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mediapipe_vision/mediapipe_vision.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../services/asl_classifier.dart';
 import '../services/model_download_service.dart';
@@ -23,6 +25,7 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
   final _classifier = AslClassifier();
 
   final _sentenceController = TextEditingController();
+  final FlutterTts _flutterTts = FlutterTts();
 
   CameraController? _camera;
   HandLandmarker? _landmarker;
@@ -46,6 +49,7 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
   bool _classifierReady = false;
   bool _modelAvailable = false;
   bool _checkingModel = true;
+  bool _isSpeaking = false;
 
   String _status = 'Initialize the ASL model to begin.';
   String? _error;
@@ -59,7 +63,100 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
   @override
   void initState() {
     super.initState();
+    _initializeTts();
     _checkModelAvailability();
+  }
+
+  Future<void> _initializeTts() async {
+    try {
+      await _flutterTts.setLanguage('en-US');
+      await _flutterTts.setSpeechRate(0.48);
+      await _flutterTts.setPitch(1.0);
+      await _flutterTts.setVolume(1.0);
+
+      _flutterTts.setCompletionHandler(() {
+        if (!mounted) return;
+        setState(() => _isSpeaking = false);
+      });
+
+      _flutterTts.setCancelHandler(() {
+        if (!mounted) return;
+        setState(() => _isSpeaking = false);
+      });
+
+      _flutterTts.setErrorHandler((message) {
+        if (!mounted) return;
+
+        setState(() => _isSpeaking = false);
+        _showMessage('Text-to-speech error: $message');
+      });
+    } catch (e) {
+      debugPrint('TTS initialization failed: $e');
+    }
+  }
+
+  Future<void> _speakText() async {
+    final text = _sentenceController.text.trim();
+
+    if (text.isEmpty) {
+      _showMessage('Please enter or recognize some text first.');
+      return;
+    }
+
+    try {
+      await _flutterTts.stop();
+      await _flutterTts.setLanguage('en-US');
+      await _flutterTts.setSpeechRate(0.48);
+
+      if (!mounted) return;
+
+      setState(() => _isSpeaking = true);
+
+      await _flutterTts.speak(text);
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() => _isSpeaking = false);
+      _showMessage('Could not speak the text: $e');
+    }
+  }
+
+  Future<void> _stopSpeaking() async {
+    try {
+      await _flutterTts.stop();
+
+      if (!mounted) return;
+
+      setState(() => _isSpeaking = false);
+    } catch (e) {
+      _showMessage('Could not stop speech: $e');
+    }
+  }
+
+  Future<void> _shareText() async {
+    final text = _sentenceController.text.trim();
+
+    if (text.isEmpty) {
+      _showMessage('Please enter or recognize some text first.');
+      return;
+    }
+
+    try {
+      await SharePlus.instance.share(
+        ShareParams(text: text, title: 'ASL Recognition Text'),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showMessage('Could not share the text: $e');
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _checkModelAvailability() async {
@@ -73,9 +170,14 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
         _checkingModel = false;
 
         if (available) {
-          _status = 'Model ready. Start the camera.';
+          _status = 'Model ready. Starting camera...';
         }
       });
+
+      // Automatically start camera when model is available.
+      if (available && mounted) {
+        await _startCamera();
+      }
     } catch (e) {
       if (!mounted) return;
 
@@ -100,7 +202,7 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
 
       setState(() {
         _modelAvailable = true;
-        _status = 'Model ready. Start the camera.';
+        _status = 'Model downloaded. Starting camera...';
       });
     } catch (e) {
       if (!mounted) return;
@@ -112,6 +214,11 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
       if (mounted) {
         setState(() => _downloading = false);
       }
+    }
+
+    // Automatically start camera after successful download.
+    if (mounted && _modelAvailable) {
+      await _startCamera();
     }
   }
 
@@ -448,6 +555,7 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
   @override
   void dispose() {
     unawaited(_stopResources());
+    unawaited(_flutterTts.stop());
 
     _classifier.dispose();
     _sentenceController.dispose();
@@ -604,6 +712,7 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
 
           const SizedBox(height: 10),
 
+          // Clear and Backspace
           Row(
             children: [
               Expanded(
@@ -628,6 +737,31 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
                   },
                   icon: const Icon(Icons.backspace_outlined),
                   label: const Text('Backspace'),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 10),
+
+          // Text-to-Speech and Share
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _isSpeaking ? _stopSpeaking : _speakText,
+                  icon: Icon(
+                    _isSpeaking ? Icons.stop_circle_outlined : Icons.volume_up,
+                  ),
+                  label: Text(_isSpeaking ? 'Stop' : 'Speak'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: _shareText,
+                  icon: const Icon(Icons.share_outlined),
+                  label: const Text('Share Text'),
                 ),
               ),
             ],
