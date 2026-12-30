@@ -1,6 +1,5 @@
+import 'package:hand_gesture_ai/features/gesture_recognition/screens/recognition_screen.dart';
 import 'package:material_ui/material_ui.dart';
-
-import 'features/home/home_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -32,7 +31,7 @@ class HandGestureAiApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const HomeScreen(),
+      home: const RecognitionScreen(),
     );
   }
 }

@@ -60,6 +60,9 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
   static const int _historyLength = 7;
   static const int _requiredVotes = 5;
 
+  static const _ink = Color(0xFF17213A);
+  static const _signal = Color(0xFFFFC83D);
+
   @override
   void initState() {
     super.initState();
@@ -565,267 +568,244 @@ class _RecognitionScreenState extends State<RecognitionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _ink,
+      body: LayoutBuilder(
+        builder: (context, constraints) => Stack(
+          fit: StackFit.expand,
+          children: [
+            _buildCamera(context),
+            Positioned(top: 0, left: 0, right: 0, child: _buildTopBar()),
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: constraints.maxHeight * 0.62,
+                ),
+                child: _buildPanel(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCamera(BuildContext context) {
     final camera = _camera;
+    final size = camera != null && camera.value.isInitialized
+        ? camera.value.previewSize
+        : null;
 
-    final isLandscape =
-        MediaQuery.of(context).orientation == Orientation.landscape;
+    if (camera == null || size == null) {
+      return const Align(
+        alignment: Alignment(0, -0.4),
+        child: Icon(Icons.back_hand_outlined, size: 96, color: Colors.white38),
+      );
+    }
 
-    final previewRatio = isLandscape ? 4 / 3 : 3 / 4;
+    final portrait = MediaQuery.of(context).orientation == Orientation.portrait;
 
-    final isFrontCamera =
-        camera?.description.lensDirection == CameraLensDirection.front;
+    // Preview and landmarks share one box, so they crop together.
+    return ClipRect(
+      child: FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          width: portrait ? size.height : size.width,
+          height: portrait ? size.width : size.height,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CameraPreview(camera),
+              CustomPaint(
+                painter: LandmarkPainter(
+                  hands: _hands,
+                  mirrorHorizontally:
+                      camera.description.lensDirection ==
+                      CameraLensDirection.front,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
+  Widget _buildTopBar() {
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 12, 0),
+        child: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'HandGesture AI',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  shadows: [Shadow(blurRadius: 8)],
+                ),
+              ),
+            ),
+            IconButton.filledTonal(
+              tooltip: _streaming ? 'Stop camera' : 'Start camera',
+              onPressed: _startingCamera
+                  ? null
+                  : (_streaming ? _stopCamera : _startCamera),
+              icon: Icon(_streaming ? Icons.videocam_off : Icons.videocam),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPanel() {
     final prediction = _currentPrediction;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('ASL Recognition')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          AspectRatio(
-            aspectRatio: previewRatio,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (camera != null && camera.value.isInitialized)
-                    CameraPreview(camera)
-                  else
-                    Container(
-                      color: const Color(0xFF202A27),
-                      child: const Center(
-                        child: Icon(
-                          Icons.back_hand_outlined,
-                          size: 72,
-                          color: Colors.white70,
-                        ),
-                      ),
-                    ),
+    // How long the current letter has been held, from 0 to 1.
+    final votes = prediction == null
+        ? 0
+        : _predictionHistory
+              .where((item) => item?.label == prediction.label)
+              .length;
+    final hold = (votes / _requiredVotes).clamp(0.0, 1.0);
 
-                  IgnorePointer(
-                    child: CustomPaint(
-                      painter: LandmarkPainter(
-                        hands: _hands,
-                        mirrorHorizontally: isFrontCamera,
-                      ),
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  SizedBox.square(
+                    dimension: 76,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        CircularProgressIndicator(
+                          value: hold,
+                          strokeWidth: 6,
+                          color: _signal,
+                          backgroundColor: const Color(0xFFE8EAF0),
+                        ),
+                        Center(
+                          child: Text(
+                            switch (prediction?.label) {
+                              null => '–',
+                              'space' => '␣',
+                              'del' => '⌫',
+                              final String label => label,
+                            },
+                            style: const TextStyle(
+                              color: _ink,
+                              fontSize: 34,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-
-                  Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 12,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
                           _status,
-                          style: const TextStyle(color: Colors.white),
-                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: _ink,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
+                        if (prediction != null)
+                          Text(
+                            '${(prediction.confidence * 100).round()}% sure',
+                            style: const TextStyle(color: Colors.black54),
+                          ),
+                      ],
                     ),
                   ),
                 ],
               ),
-            ),
-          ),
-
-          const SizedBox(height: 18),
-
-          // Prediction display
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: const Color(0xFFEAF5EE),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'CURRENT SIGN',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF52745F),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        prediction == null
-                            ? '--'
-                            : prediction.label.toUpperCase(),
-                        style: const TextStyle(
-                          fontSize: 42,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF234D37),
-                        ),
-                      ),
-                      Text(
-                        prediction == null
-                            ? 'Waiting for hand…'
-                            : 'Confidence: ${(prediction.confidence * 100).toStringAsFixed(1)}%',
-                        style: const TextStyle(color: Color(0xFF52745F)),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(
-                  Icons.sign_language,
-                  size: 54,
-                  color: Color(0xFF52745F),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 20),
-
-          // Sentence builder
-          const Text(
-            'YOUR TEXT',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-          ),
-
-          const SizedBox(height: 8),
-
-          TextField(
-            controller: _sentenceController,
-            maxLines: 3,
-            decoration: InputDecoration(
-              hintText: 'Recognized letters will appear here…',
-              filled: true,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 10),
-
-          // Clear and Backspace
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _clearText,
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('Clear'),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _sentenceController,
+                minLines: 1,
+                maxLines: 3,
+                style: const TextStyle(fontSize: 24, color: _ink),
+                decoration: const InputDecoration(
+                  hintText: 'Fingerspell or type here',
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    final text = _sentenceController.text;
-
-                    if (text.isNotEmpty) {
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Delete letter',
+                    icon: const Icon(Icons.backspace_outlined),
+                    onPressed: () {
+                      final text = _sentenceController.text;
+                      if (text.isEmpty) return;
                       _sentenceController.text = text.substring(
                         0,
                         text.length - 1,
                       );
-                    }
-                  },
-                  icon: const Icon(Icons.backspace_outlined),
-                  label: const Text('Backspace'),
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 10),
-
-          // Text-to-Speech and Share
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: _isSpeaking ? _stopSpeaking : _speakText,
-                  icon: Icon(
-                    _isSpeaking ? Icons.stop_circle_outlined : Icons.volume_up,
+                    },
                   ),
-                  label: Text(_isSpeaking ? 'Stop' : 'Speak'),
-                ),
+                  IconButton(
+                    tooltip: 'Clear text',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: _clearText,
+                  ),
+                  IconButton(
+                    tooltip: 'Share text',
+                    icon: const Icon(Icons.share_outlined),
+                    onPressed: _shareText,
+                  ),
+                  const Spacer(),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _ink,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(120, 52),
+                    ),
+                    onPressed: _isSpeaking ? _stopSpeaking : _speakText,
+                    icon: Icon(_isSpeaking ? Icons.stop : Icons.volume_up),
+                    label: Text(_isSpeaking ? 'Stop' : 'Speak'),
+                  ),
+                ],
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FilledButton.tonalIcon(
-                  onPressed: _shareText,
-                  icon: const Icon(Icons.share_outlined),
-                  label: const Text('Share Text'),
+              if (!_checkingModel && !_modelAvailable) ...[
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _downloading ? null : _downloadModel,
+                  icon: const Icon(Icons.download_rounded),
+                  label: Text(
+                    _downloading ? 'Downloading…' : 'Download hand model',
+                  ),
                 ),
-              ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(_error!, style: const TextStyle(color: Colors.red)),
+              ],
             ],
           ),
-
-          const SizedBox(height: 20),
-
-          if (_checkingModel)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(12),
-                child: CircularProgressIndicator(),
-              ),
-            )
-          else if (!_modelAvailable)
-            FilledButton.icon(
-              onPressed: _downloading ? null : _downloadModel,
-              icon: _downloading
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.download_rounded),
-              label: Text(
-                _downloading ? 'Downloading…' : 'Download hand model',
-              ),
-            ),
-
-          const SizedBox(height: 10),
-
-          FilledButton.tonalIcon(
-            onPressed: _startingCamera
-                ? null
-                : (_streaming ? _stopCamera : _startCamera),
-            icon: Icon(_streaming ? Icons.stop : Icons.camera_alt),
-            label: Text(
-              _startingCamera
-                  ? 'Starting…'
-                  : (_streaming ? 'Stop recognition' : 'Start recognition'),
-            ),
-          ),
-
-          const SizedBox(height: 16),
-
-          Text(
-            'Detected hands: ${_hands.length}',
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-          ),
-
-          const SizedBox(height: 6),
-
-          const Text(
-            'Static ASL alphabet recognition. The classifier currently '
-            'uses one hand per prediction. Dynamic signs such as J and Z '
-            'will be implemented separately.',
-            style: TextStyle(color: Colors.black54, height: 1.4),
-          ),
-
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Text(_error!, style: const TextStyle(color: Colors.red)),
-          ],
-        ],
+        ),
       ),
     );
   }
