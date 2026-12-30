@@ -1,20 +1,40 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hand_gesture_ai/main.dart';
 
 void main() {
-  testWidgets('Home screen smoke test', (WidgetTester tester) async {
+  testWidgets('Recognition screen renders app controls', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(const HandGestureAiApp());
+    await tester.pump();
 
     expect(find.text('HandGesture AI'), findsOneWidget);
-    expect(find.text('Communication without barriers'), findsOneWidget);
-    expect(find.text('Live hand tracking'), findsOneWidget);
-    expect(find.text('ASL classifier'), findsOneWidget);
+    expect(find.text('Fingerspell or type here'), findsOneWidget);
+    expect(find.byTooltip('Start camera'), findsOneWidget);
+    expect(find.byTooltip('Delete letter'), findsOneWidget);
+    expect(find.byTooltip('Clear text'), findsOneWidget);
+    expect(find.byTooltip('Share text'), findsOneWidget);
+    expect(find.text('Speak'), findsOneWidget);
+  });
+
+  testWidgets('Recognition text field supports editing', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const HandGestureAiApp());
+    await tester.pump();
+
+    await tester.enterText(
+      find.byType(EditableText),
+      'HELLO',
+    );
+    await tester.pump();
+
+    expect(find.text('HELLO'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Clear text'));
+    await tester.pump();
+
+    expect(find.text('HELLO'), findsNothing);
   });
 }
